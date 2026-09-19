@@ -140,10 +140,6 @@ select option{background:var(--surface2);}
 .release-info{flex:1;}
 .release-info h4{font-weight:600;margin-bottom:2px;}
 .release-info p{font-size:.8rem;color:var(--text2);}
-.want-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:11px;}
-.want-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:13px;}
-.want-card h4{font-weight:600;margin-bottom:2px;}
-.want-card .target{font-family:'DM Mono',monospace;color:var(--accent);font-size:.86rem;margin:4px 0;}
 .note-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;}
 .note-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;}
 .note-card h4{font-weight:600;margin-bottom:5px;}
@@ -248,7 +244,6 @@ select option{background:var(--surface2);}
       <div class="nav-section">Collection</div>
       <button class="nav-item" onclick="showPage('collection')"><span class="icon">🗂️</span> All Cards</button>
       <button class="nav-item" onclick="showPage('players')"><span class="icon">⭐</span> By Player</button>
-      <button class="nav-item" onclick="showPage('wantlist')"><span class="icon">🎯</span> Want List</button>
       <div class="nav-section">Business</div>
       <button class="nav-item" onclick="showPage('sales')"><span class="icon">💰</span> Sales History</button>
       <button class="nav-item" onclick="showPage('tax')"><span class="icon">🧾</span> Tax Summary</button>
@@ -363,7 +358,6 @@ select option{background:var(--surface2);}
       <div class="page-header"><span class="page-title">Tax Summary</span><div style="display:flex;align-items:center;gap:9px"><label style="color:var(--text2);font-size:.83rem">Year:</label><select class="filter-select" id="tax-year" onchange="renderTax()"></select></div></div>
       <div id="tax-content"></div>
     </div>
-    <div class="page" id="page-wantlist"><div class="page-header"><span class="page-title">Want List</span><button class="btn btn-primary" onclick="openWantModal()">+ Add Card</button></div><div class="want-grid" id="want-grid"></div></div>
     <div class="page" id="page-intel"><div class="page-header"><span class="page-title">Buy Intelligence</span><button class="btn btn-primary" onclick="openIntelModal()">+ Add Window</button></div><div id="intel-active"></div><div id="intel-soon"></div><div id="intel-off"></div></div>
     <div class="page" id="page-releases"><div class="page-header"><span class="page-title">Release Calendar</span><button class="btn btn-primary" onclick="openReleaseModal()">+ Add Release</button></div><div class="release-list" id="release-list"></div></div>
     <div class="page" id="page-centering">
@@ -481,6 +475,8 @@ select option{background:var(--surface2);}
       <div class="page-header">
         <span class="page-title">Listing Sandbox</span>
         <div style="display:flex;gap:8px">
+          <button class="btn btn-secondary" onclick="exportInventoryCSV()">📥 Export Inventory CSV</button>
+          <button class="btn btn-secondary" onclick="openImportLotsModal()">📤 Import AI Lots</button>
           <button class="btn btn-secondary" onclick="clearSandboxState()">🗑️ Clear Sandbox</button>
           <button class="btn btn-secondary" onclick="renderSandbox()">🔄 Refresh Inventory</button>
         </div>
@@ -758,20 +754,23 @@ select option{background:var(--surface2);}
   </div>
 </div>
 
-<!-- WANT MODAL -->
-<div class="modal-overlay" id="want-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
-  <div class="modal" style="max-width:480px">
-    <h3>Add to Want List</h3>
-    <div class="form-grid">
-      <div class="form-group"><label>Player</label><input id="w-player" placeholder="Player name"></div>
-      <div class="form-group"><label>Team</label><input id="w-team"></div>
-      <div class="form-group"><label>Sport</label><select id="w-sport"><option>Baseball</option><option>Basketball</option><option>Football</option><option>Hockey</option><option>Soccer</option><option>F1</option><option>Pokemon</option><option>Other</option></select></div>
-      <div class="form-group"><label>Year</label><input id="w-year" type="number"></div>
-      <div class="form-group"><label>Set</label><input id="w-set"></div>
-      <div class="form-group"><label>Target Price ($)</label><input id="w-price" type="number" step="0.01"></div>
-      <div class="form-group full"><label>Notes</label><textarea id="w-notes" placeholder="Why you want it..."></textarea></div>
-    </div>
-    <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('want-modal').style.display='none'">Cancel</button><button class="btn btn-primary" onclick="saveWant()">Save</button></div>
+<!-- MARK LOT LISTED MODAL -->
+<div class="modal-overlay" id="sbx-listed-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="max-width:380px">
+    <h3>🏷️ Mark Group as Listed</h3>
+    <p id="sbx-listed-summary" style="font-size:.82rem;color:var(--text2);margin-bottom:10px"></p>
+    <div class="form-group"><label>Final Listing Price ($)</label><input id="sbx-listed-price" type="number" step="0.01" min="0"></div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('sbx-listed-modal').style.display='none'">Cancel</button><button class="btn btn-primary" id="sbx-listed-confirm" onclick="confirmMarkListed()">Confirm Listed</button></div>
+  </div>
+</div>
+
+<!-- IMPORT AI LOTS MODAL -->
+<div class="modal-overlay" id="sbx-import-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="max-width:640px">
+    <h3>📤 Import AI Lots</h3>
+    <p style="font-size:.8rem;color:var(--text2);margin-bottom:8px">Paste a JSON array: <code>[{"lot_title","lot_type","suggested_price","card_ids":[…]}]</code></p>
+    <textarea id="sbx-import-text" class="form-input" style="width:100%;min-height:260px;font-family:'DM Mono',monospace;font-size:.78rem" placeholder='[{"lot_title":"…","lot_type":"Team","suggested_price":14.99,"card_ids":["uuid-1","uuid-2"]}]'></textarea>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('sbx-import-modal').style.display='none'">Cancel</button><button class="btn btn-primary" onclick="applyImportedLots()">Apply Lots</button></div>
   </div>
 </div>
 
@@ -1428,7 +1427,7 @@ function showPage(n){
   const pageId=n==='listing-sandbox'?'listing-sandbox-page':'page-'+n;
   document.getElementById(pageId)?.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(x=>{if(x.getAttribute('onclick')?.includes("'"+n+"'"))x.classList.add('active');});
-  const L={dashboard:loadDash,collection:function(){cardCache=[];loadCardCache().then(()=>renderCol());},players:renderPlayers,sales:renderSales,tax:renderTax,wantlist:renderWant,intel:renderIntel,releases:renderReleases,research:renderResearch,totals:renderTotals,admin:renderAdmin,boxes:renderBoxes,todo:renderTodo,scouting:renderScouting,blasters:renderBlasters,costs:renderCosts,payouts:renderPayouts,'listing-sandbox':renderSandbox};
+  const L={dashboard:loadDash,collection:function(){cardCache=[];loadCardCache().then(()=>renderCol());},players:renderPlayers,sales:renderSales,tax:renderTax,intel:renderIntel,releases:renderReleases,research:renderResearch,totals:renderTotals,admin:renderAdmin,boxes:renderBoxes,todo:renderTodo,scouting:renderScouting,blasters:renderBlasters,costs:renderCosts,payouts:renderPayouts,'listing-sandbox':renderSandbox};
   if(L[n])L[n]();
 }
 function switchCollection(t){
@@ -1784,13 +1783,6 @@ async function renderTax(){if(CC==='personal'){document.getElementById('tax-cont
     <div class="tax-row total"><span>Net Taxable Profit</span><span class="amount ${grandNet>=0?'positive':'negative'}">${grandNet>=0?'+':''}$${grandNet.toFixed(2)}</span></div>
   </div><div class="turbotax-hint"><strong>📝 TurboTax:</strong> Report on <strong>Schedule C</strong>. Net profit for ${yr}: $${grandNet.toFixed(2)}. All fees, shipping, and daily costs already deducted.</div>`;}
 
-async function renderWant(){
-  let wq=sb.from('want_list').select('*').order('created_at',{ascending:false});
-  if(CC==='personal')wq=wq.eq('user_id',CU.id);
-  const{data:items}=await wq;if(!items?.length){document.getElementById('want-grid').innerHTML=`<div class="empty-state"><div class="empty-icon">🎯</div><div>No cards on your want list</div></div>`;return;}document.getElementById('want-grid').innerHTML=items.map(w=>`<div class="want-card"><h4>${w.player||'—'}</h4><div style="font-size:.76rem;color:var(--text2)">${w.year||''} ${w.card_set||''} · ${w.sport||''}</div>${w.target_price?'<div class="target">Target: $'+w.target_price.toFixed(2)+'</div>':''}<p style="font-size:.8rem;color:var(--text2)">${w.notes||''}</p><div style="margin-top:9px;display:flex;gap:5px"><a href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent((w.player||'')+' '+(w.year||'')+' '+(w.card_set||''))}" target="_blank" class="btn btn-secondary btn-sm">🔍 eBay</a><button class="btn btn-danger btn-sm" onclick="deleteWant('${w.id}')">Remove</button></div></div>`).join('');}
-function openWantModal(){['player','team','year','set','notes'].forEach(f=>document.getElementById('w-'+f).value='');document.getElementById('w-price').value='';document.getElementById('want-modal').style.display='flex';}
-async function saveWant(){const{error}=await sb.from('want_list').insert({user_id:CU.id,player:document.getElementById('w-player').value,team:document.getElementById('w-team').value,sport:document.getElementById('w-sport').value,year:parseInt(document.getElementById('w-year').value)||null,card_set:document.getElementById('w-set').value,target_price:parseFloat(document.getElementById('w-price').value)||null,notes:document.getElementById('w-notes').value});if(error){showToast('Error: '+error.message,'error');return;}showToast('Added!','success');document.getElementById('want-modal').style.display='none';renderWant();}
-async function deleteWant(id){await sb.from('want_list').delete().eq('id',id);showToast('Removed','success');renderWant();}
 
 async function renderIntel(){const{data:items}=await sb.from('buying_calendar').select('*');const mo=new Date().getMonth()+1;const ac=[],so=[],of=[];(items||[]).forEach(i=>{const inW=i.start_month<=i.end_month?mo>=i.start_month&&mo<=i.end_month:mo>=i.start_month||mo<=i.end_month;const cs=!inW&&[1,2].includes(((i.start_month-mo+12)%12));if(inW)ac.push(i);else if(cs)so.push(i);else of.push(i);});const rc=(i,cl,sl,sc)=>`<div class="intel-card ${cl}"><div class="intel-status ${sc}">${sl}</div><div class="intel-sport">${i.sport}</div><div style="font-size:.78rem;color:var(--text2);margin-bottom:5px">${MO[i.start_month]} – ${MO[i.end_month]}</div>${i.card_type?'<div style="font-size:.78rem;color:var(--accent);margin-bottom:5px">🎯 '+i.card_type+'</div>':''}${i.strategy_notes?'<div style="font-size:.81rem;line-height:1.5">'+i.strategy_notes+'</div>':''}${i.platforms?'<div style="font-size:.74rem;color:var(--text2);margin-top:7px">📍 '+i.platforms+'</div>':''}<div style="margin-top:11px"><button class="btn btn-danger btn-sm" onclick="deleteIntel(\''+i.id+'\')">Remove</button></div></div>`;document.getElementById('intel-active').innerHTML=ac.length?`<h3 style="font-family:'Bebas Neue',sans-serif;font-size:1.2rem;letter-spacing:2px;color:var(--success);margin-bottom:10px">✅ Buy Right Now</h3><div class="intel-grid">${ac.map(i=>rc(i,'active-now','● Active Now','active')).join('')}</div>`:'';document.getElementById('intel-soon').innerHTML=so.length?`<h3 style="font-family:'Bebas Neue',sans-serif;font-size:1.2rem;letter-spacing:2px;color:var(--accent);margin-bottom:10px">🔜 Coming Soon</h3><div class="intel-grid">${so.map(i=>rc(i,'coming-soon','Coming Soon','soon')).join('')}</div>`:'';document.getElementById('intel-off').innerHTML=of.length?`<h3 style="font-family:'Bebas Neue',sans-serif;font-size:1.2rem;letter-spacing:2px;color:var(--text2);margin-bottom:10px">💤 Off Season</h3><div class="intel-grid">${of.map(i=>rc(i,'off-season','Off Season','off')).join('')}</div>`:`<div class="empty-state"><div class="empty-icon">🧠</div><div>No buying windows yet</div></div>`;}
 function openIntelModal(){['sport','cardtype','notes','platforms'].forEach(f=>document.getElementById('i-'+f).value='');document.getElementById('intel-modal').style.display='flex';}
@@ -2108,11 +2100,88 @@ function clearSandboxState(){
   renderSandbox();
 }
 
+// ─── MARK LOT AS LISTED ─────────────────────────────────────────────
+let sbxListedGroupId=null;
+function openMarkListedModal(groupId){
+  const g=sbxState.groups.find(x=>x.id===groupId);if(!g)return;
+  const n=(g.cardIds||[]).length;
+  if(!n){showToast('This group has no cards','error');return;}
+  sbxListedGroupId=groupId;
+  const tot=(g.cardIds||[]).reduce((t,id)=>{const c=sbxPool.find(x=>String(x.id)===String(id));return t+(c?sbxPrice(c):0);},0);
+  document.getElementById('sbx-listed-summary').textContent=`${g.name} · ${n} card${n===1?'':'s'} will be set to Listed and removed from the Sandbox.`;
+  document.getElementById('sbx-listed-price').value=(g.price||tot||'')&&Number(g.price||tot).toFixed(2);
+  document.getElementById('sbx-listed-modal').style.display='flex';
+}
+async function confirmMarkListed(){
+  const g=sbxState.groups.find(x=>x.id===sbxListedGroupId);if(!g)return;
+  const price=parseFloat(document.getElementById('sbx-listed-price').value);
+  if(!(price>0)){showToast('Enter a valid listing price','error');return;}
+  const ids=(g.cardIds||[]).map(String),btn=document.getElementById('sbx-listed-confirm');
+  const today=new Date().toISOString().slice(0,10);
+  btn.disabled=true;
+  const{error}=await sb.from('cards').update({status:'listed',listed_date:today}).in('id',ids);
+  btn.disabled=false;
+  if(error){showToast('Update failed: '+error.message,'error');return;}
+  cardCache.forEach(c=>{if(ids.includes(String(c.id))){c.status='listed';c.listed_date=today;}});
+  sbxState.groups=sbxState.groups.filter(x=>x.id!==g.id);
+  if(sbxTargetGroupId===g.id)sbxCancelTargetGroup();
+  saveSandboxState();
+  document.getElementById('sbx-listed-modal').style.display='none';
+  sbxListedGroupId=null;
+  await renderSandbox();
+  showToast(`${ids.length} card${ids.length===1?'':'s'} marked listed @ $${price.toFixed(2)}`,'success');
+}
+
+// ─── AI CSV EXPORT / JSON LOT IMPORT ────────────────────────────────
+const SBX_COLS='id,player,team,card_set,year,card_number,serial_number,auto_type,variation,notes,status,asking_price,market_price,cost_paid,collection_type';
+const sbxHas=v=>v!=null&&String(v).trim()!=='';
+const sbxCsvCell=v=>{v=v==null?'':String(v);return/[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+async function exportInventoryCSV(){
+  const q=()=>sb.from('cards').select(SBX_COLS).in('status',['in_collection','listed']);
+  const[b,p]=await Promise.all([q().eq('collection_type','business'),q().eq('user_id',CU.id).eq('collection_type','personal')]);
+  if(b.error||p.error){showToast('Export error: '+(b.error||p.error).message,'error');return;}
+  const rows=[...(b.data||[]),...(p.data||[])].filter(c=>!sbxHas(c.serial_number)&&!sbxHas(c.auto_type)&&!sbxHas(c.variation));
+  if(!rows.length){showToast('No eligible base cards to export','error');return;}
+  const head=['id','player_name','team','set_name','card_year','card_number','is_rookie','price','account_type','status'];
+  const lines=rows.map(c=>[c.id,c.player,c.team,c.card_set,c.year,c.card_number,/\b(rookie|rc)\b/i.test((c.notes||'')+' '+(c.card_set||'')),sbxPrice(c).toFixed(2),c.collection_type==='business'?'Business':'Personal',c.status].map(sbxCsvCell).join(','));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([head.join(',')+'\n'+lines.join('\n')],{type:'text/csv'}));
+  a.download='inventory_for_ai_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();URL.revokeObjectURL(a.href);
+  showToast(rows.length+' cards exported','success');
+}
+function openImportLotsModal(){document.getElementById('sbx-import-text').value='';document.getElementById('sbx-import-modal').style.display='flex';}
+async function applyImportedLots(){
+  let lots;
+  try{lots=JSON.parse(document.getElementById('sbx-import-text').value.trim().replace(/^```(?:json)?|```$/gi,'').trim());}
+  catch(e){showToast('Invalid JSON: '+e.message,'error');return;}
+  if(!Array.isArray(lots)){showToast('JSON must be an array of lots','error');return;}
+  if(!cardCache.length)await loadCardCache();
+  loadSandboxState();
+  const used=sbxAssignedIds(),byId={};
+  cardCache.forEach(c=>{if(c.status==='in_collection'||c.status==='listed')byId[String(c.id)]=c;});
+  let made=0,moved=0,skipped=0;
+  lots.forEach((l,i)=>{
+    const raw=Array.isArray(l.card_ids)?l.card_ids.map(String):[];
+    const ids=[...new Set(raw)].filter(id=>byId[id]&&!used.has(id));
+    skipped+=raw.length-ids.length;
+    if(!ids.length)return;
+    ids.forEach(id=>used.add(id));
+    sbxState.groups.push({id:'sg-'+Date.now()+'-'+i,name:String(l.lot_title||'Imported Lot '+(i+1)),type:'lot',lotType:l.lot_type||'',price:parseFloat(l.suggested_price)||null,cardIds:ids});
+    made++;moved+=ids.length;
+  });
+  saveSandboxState();
+  document.getElementById('sbx-import-modal').style.display='none';
+  await renderSandbox();
+  showToast(`${made} lot${made===1?'':'s'} imported (${moved} cards)`+(skipped?` · ${skipped} ids skipped (not found in this account / already assigned)`:''),skipped?'error':'success');
+}
+
 async function renderSandbox(){
   if(!cardCache.length)await loadCardCache();
   loadSandboxState();
 
-  sbxPool=cardCache.filter(c=>c.status==='in_collection');
+  const keep=sbxAssignedIds();
+  sbxPool=cardCache.filter(c=>c.status==='in_collection'||(c.status==='listed'&&keep.has(String(c.id))));
   const poolIds=new Set(sbxPool.map(c=>String(c.id)));
 
   // Drop any stale ids (cards sold/listed/removed since last visit)
@@ -2389,11 +2458,12 @@ function sbxRenderGroupCard(g){
   return`<div style="border:1px solid ${isTarget?'var(--accent)':'var(--border)'};border-radius:8px;padding:10px;background:var(--surface2)">
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
       <input type="text" value="${sbxEsc(g.name)}" class="form-input" style="flex:1;font-size:.8rem;padding:4px 6px" onchange="renameSandboxGroup('${g.id}',this.value)">
+      <button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:.7rem;font-weight:700;white-space:nowrap" onclick="openMarkListedModal('${g.id}')">🏷️ Mark Group as Listed</button>
       <button class="btn btn-secondary btn-sm" style="padding:3px 6px;font-size:.7rem" onclick="copySandboxGroup('${g.id}',this)">📋 Copy</button>
       <button class="btn btn-danger btn-sm" style="padding:3px 6px;font-size:.7rem" onclick="deleteSandboxGroup('${g.id}')">✕</button>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
-      <span style="font-size:.72rem;color:var(--text2)">${children.length} card${children.length===1?'':'s'} · $${totalValue.toFixed(2)} total</span>
+      <span style="font-size:.72rem;color:var(--text2)">${children.length} card${children.length===1?'':'s'} · $${totalValue.toFixed(2)} total${g.price?' · list @ $'+Number(g.price).toFixed(2):''}${g.lotType?' · '+sbxEsc(g.lotType):''}</span>
       <button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:.7rem;white-space:nowrap" onclick="sbxStartAddToGroup('${g.id}')">${isTarget?'📌 Picking cards…':'+ Add Cards to This Lot'}</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:4px">
