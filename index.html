@@ -284,6 +284,7 @@ select option{background:var(--surface2);}
           <input class="filter-select" id="mass-price" type="number" step="0.01" min="0" placeholder="Price ($)" style="width:100px">
           <button class="btn btn-primary btn-sm" onclick="applyMassPrice()">💲 Bulk Set Price</button>
           <button class="btn btn-success btn-sm" onclick="applyMassMarkListed()">✅ Mark Selected as Listed</button>
+          <button class="btn btn-success btn-sm" onclick="openLotSaleFromSelection()">💰 Mark Selected as Sold (Lot)</button>
           <button class="btn btn-secondary btn-sm" onclick="clearSelection()">Cancel</button>
         </div>
         <div class="table-container">
@@ -505,6 +506,7 @@ select option{background:var(--surface2);}
           <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;max-height:78vh;overflow-y:auto">
             <div style="font-weight:700;margin-bottom:10px">2️⃣ Custom Lots <span id="sbx-lot-count" style="color:var(--text2);font-weight:400;font-size:.78rem"></span></div>
             <div id="sbx-lot-list" style="display:flex;flex-direction:column;gap:10px"></div>
+            <div id="sbx-listed-lots" style="display:flex;flex-direction:column;gap:10px;margin-top:10px"></div>
           </div>
 
           <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;max-height:78vh;overflow-y:auto">
@@ -693,10 +695,11 @@ select option{background:var(--surface2);}
 </div>
 
 <!-- SALE MODAL -->
-<div class="modal-overlay" id="sale-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+<div class="modal-overlay" id="sale-modal" style="display:none" onclick="if(event.target===this&&!lotSaving)this.style.display='none'">
   <div class="modal" style="max-width:500px">
-    <h3>Record Sale</h3>
+    <h3 id="sale-title">Record Sale</h3>
     <p style="color:var(--text2);font-size:.83rem;margin-bottom:14px" id="sale-card-name"></p>
+    <div id="lot-summary" style="display:none;margin-bottom:12px"></div>
     <div class="form-grid">
       <div class="form-group"><label>Sale Date</label><input id="s-date" type="date"></div>
       <div class="form-group"><label>Subtotal ($)</label><input id="s-subtotal" type="number" step="0.01" placeholder="0.00" oninput="calcSaleNet()"></div>
@@ -704,6 +707,8 @@ select option{background:var(--surface2);}
       <div class="form-group"><label>Transaction Fees ($)</label><input id="s-fees" type="number" step="0.01" placeholder="0.00" oninput="calcSaleNet()"></div>
       <div class="form-group"><label>Shipping ($)</label><input id="s-ship" type="number" step="0.01" placeholder="0.00" oninput="calcSaleNet()"></div>
       <div class="form-group"><label>Ad / Promo Fee ($)</label><input id="s-ad" type="number" step="0.01" placeholder="0.00" oninput="calcSaleNet()"></div>
+      <div class="form-group lot-only" style="display:none"><label>Sold By (payout)</label><select id="s-soldby"><option value="Me">Me</option><option value="Andrew">Andrew</option></select></div>
+      <div class="form-group full lot-only" style="display:none"><label>Buyer / Order Notes (optional)</label><input id="s-note" maxlength="200" placeholder="e.g. buyer username, order number"></div>
       <div class="form-group full" style="background:var(--surface2);border-radius:6px;padding:12px;border:1px solid var(--border)">
         <div style="display:flex;justify-content:space-between;margin-bottom:5px;font-size:.83rem"><span style="color:var(--text2)">Subtotal</span><span class="mono" id="sn-subtotal">$0.00</span></div>
         <div style="display:flex;justify-content:space-between;margin-bottom:5px;font-size:.83rem"><span style="color:var(--text2)">Sales Tax</span><span class="mono" id="sn-tax">$0.00</span></div>
@@ -714,7 +719,8 @@ select option{background:var(--surface2);}
         <div style="display:flex;justify-content:space-between;font-size:.95rem;font-weight:700;border-top:1px solid var(--border);padding-top:8px"><span>Net Profit</span><span id="sn-net" class="mono">$0.00</span></div>
       </div>
     </div>
-    <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('sale-modal').style.display='none'">Cancel</button><button class="btn btn-success" onclick="saveSale()">✓ Record Sale</button></div>
+    <div id="lot-result" role="status" style="display:none;margin-top:10px;font-size:.82rem"></div>
+    <div class="modal-footer"><button class="btn btn-secondary" id="sale-cancel-btn" onclick="document.getElementById('sale-modal').style.display='none'">Cancel</button><button class="btn btn-success" id="sale-save-btn" onclick="saveSale()">✓ Record Sale</button></div>
   </div>
 </div>
 
@@ -1404,7 +1410,7 @@ function getQ(includingPhotos=false){
 async function loadDash(){
   const{data:cards}=await getQ();const{data:intel}=await sb.from('buying_calendar').select('*');
   if(!cards)return;
-  const sold=cards.filter(c=>c.status==='sold');const rev=sold.reduce((s,c)=>s+(c.sale_price||0),0);const cost=sold.reduce((s,c)=>s+(c.cost_paid||0),0);const fees=sold.reduce((s,c)=>s+(c.platform_fees||0)+(c.shipping_cost||0),0);const net=rev-cost-fees;
+  const sold=cards.filter(c=>c.status==='sold');const rev=sold.reduce((s,c)=>s+(c.sale_price||0),0);const cost=sold.reduce((s,c)=>s+(c.cost_paid||0),0);const fees=sold.reduce((s,c)=>s+saleCosts(c),0);const net=rev-cost-fees;
   document.getElementById('dash-stats').innerHTML=`<div class="stat-card"><div class="stat-label">Total Cards</div><div class="stat-value">${cards.length}</div></div><div class="stat-card"><div class="stat-label">In Collection</div><div class="stat-value">${cards.filter(c=>c.status==='in_collection').length}</div></div><div class="stat-card"><div class="stat-label">Cards Sold</div><div class="stat-value">${sold.length}</div></div><div class="stat-card ${net>=0?'green':'red'}"><div class="stat-label">Net Profit</div><div class="stat-value ${net>=0?'positive':'negative'}">${net>=0?'+':''}$${net.toFixed(2)}</div></div><div class="stat-card purple"><div class="stat-label">Being Graded</div><div class="stat-value">${cards.filter(c=>c.status==='being_graded').length}</div></div>`;
   const today=new Date();today.setHours(0,0,0,0);
   const mo=today.getMonth()+1;const aI=(intel||[]).filter(i=>i.start_month<=i.end_month?mo>=i.start_month&&mo<=i.end_month:mo>=i.start_month||mo<=i.end_month);
@@ -1519,7 +1525,7 @@ function renderCol(){
   if(!cards.length){document.getElementById('collection-table').innerHTML=`<div class="empty-state"><div class="empty-icon">🃏</div><div>No cards found. Add your first card!</div></div>`;return;}
   let html=`<table><thead><tr><th><input type='checkbox' id='select-all-cards' onchange='toggleSelectAll(this)' style='accent-color:var(--accent)'></th><th></th><th>Player</th><th>Team</th><th>Year/Set</th><th>Status</th><th>Grade</th><th>Tags</th><th>Cost</th><th>Asking</th><th>Profit</th><th></th></tr></thead><tbody>`;
   cards.forEach(c=>{
-    const profit=c.status==='sold'?(c.sale_price||0)-(c.cost_paid||0)-(c.platform_fees||0)-(c.shipping_cost||0):null;
+    const profit=c.status==='sold'?(c.sale_price||0)-(c.cost_paid||0)-saleCosts(c):null;
     const pH=profit!==null?`<span class="${profit>=0?'pp':'pn'}">${profit>=0?'+':''}$${profit.toFixed(2)}</span>`:'—';
     const grade=c.grade_company?c.grade_company+' '+(c.grade_number||''):'—';
     const thumb=c.photo_url?`<img src="${c.photo_url}" class="card-thumb" onerror="this.parentElement.innerHTML='🃏'">`:`<div class="no-thumb">🃏</div>`;
@@ -1640,6 +1646,8 @@ async function deleteCard(id){if(!confirm('Delete this card?'))return;await sb.f
 function previewPhoto(e,targetId){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{const p=document.getElementById(targetId||'photo-preview');p.src=ev.target.result;p.style.display='block';};r.readAsDataURL(f);}
 
 function openSaleModal(id,cost,name){
+  if(lotSaving)return;
+  setSaleLotMode(false);
   SID=id;SCOST=cost;
   const card=cardCache.find(c=>c.id===id);
   SGRADE_FEE=card?.grading_fee||0;
@@ -1652,8 +1660,8 @@ function openSaleModal(id,cost,name){
   if(gfRow)gfRow.style.display=SGRADE_FEE>0?'flex':'none';
   if(document.getElementById('sn-grade-fee'))document.getElementById('sn-grade-fee').textContent='$'+SGRADE_FEE.toFixed(2);
   calcSaleNet();document.getElementById('sale-modal').style.display='flex';}
-function calcSaleNet(){const sub=parseFloat(document.getElementById('s-subtotal').value)||0;const tax=parseFloat(document.getElementById('s-tax').value)||0;const fees=parseFloat(document.getElementById('s-fees').value)||0;const ship=parseFloat(document.getElementById('s-ship').value)||0;const ad=parseFloat(document.getElementById('s-ad').value)||0;const gf=SGRADE_FEE||0;const net=sub-SCOST-fees-ship-ad-gf;document.getElementById('sn-subtotal').textContent='$'+sub.toFixed(2);document.getElementById('sn-tax').textContent='$'+tax.toFixed(2);document.getElementById('sn-fees').textContent='$'+fees.toFixed(2);document.getElementById('sn-ship').textContent='$'+ship.toFixed(2);document.getElementById('sn-ad').textContent='$'+ad.toFixed(2);const el=document.getElementById('sn-net');el.textContent=(net>=0?'+':'')+'$'+net.toFixed(2);el.style.color=net>=0?'var(--success)':'var(--accent2)';}
-async function saveSale(){const sub=parseFloat(document.getElementById('s-subtotal').value)||0;const tax=parseFloat(document.getElementById('s-tax').value)||0;const fees=parseFloat(document.getElementById('s-fees').value)||0;const ship=parseFloat(document.getElementById('s-ship').value)||0;const ad=parseFloat(document.getElementById('s-ad').value)||0;const gf=SGRADE_FEE||0;const net=sub-SCOST-fees-ship-ad-gf;const{error}=await sb.from('cards').update({status:'sold',sale_price:sub,sales_tax:tax,platform_fees:fees,shipping_cost:ship,ad_fee:ad,net_profit:net,sale_date:document.getElementById('s-date').value,platform_sold:'eBay'}).eq('id',SID);if(error){showToast('Error: '+error.message,'error');return;}showToast('Sale recorded! Net: '+(net>=0?'+':'')+'$'+net.toFixed(2),'success');document.getElementById('sale-modal').style.display='none';await loadCardCache();renderCol();}
+function calcSaleNet(){if(lotSale)renderLotSummary();const sub=parseFloat(document.getElementById('s-subtotal').value)||0;const tax=parseFloat(document.getElementById('s-tax').value)||0;const fees=parseFloat(document.getElementById('s-fees').value)||0;const ship=parseFloat(document.getElementById('s-ship').value)||0;const ad=parseFloat(document.getElementById('s-ad').value)||0;const gf=SGRADE_FEE||0;const net=sub-SCOST-fees-ship-ad-gf;document.getElementById('sn-subtotal').textContent='$'+sub.toFixed(2);document.getElementById('sn-tax').textContent='$'+tax.toFixed(2);document.getElementById('sn-fees').textContent='$'+fees.toFixed(2);document.getElementById('sn-ship').textContent='$'+ship.toFixed(2);document.getElementById('sn-ad').textContent='$'+ad.toFixed(2);const el=document.getElementById('sn-net');el.textContent=(net>=0?'+':'')+'$'+net.toFixed(2);el.style.color=net>=0?'var(--success)':'var(--accent2)';}
+async function saveSale(){if(lotSale)return saveLotSale();const sub=parseFloat(document.getElementById('s-subtotal').value)||0;const tax=parseFloat(document.getElementById('s-tax').value)||0;const fees=parseFloat(document.getElementById('s-fees').value)||0;const ship=parseFloat(document.getElementById('s-ship').value)||0;const ad=parseFloat(document.getElementById('s-ad').value)||0;const gf=SGRADE_FEE||0;const net=sub-SCOST-fees-ship-ad-gf;const{error}=await sb.from('cards').update({status:'sold',sale_price:sub,sales_tax:tax,platform_fees:fees,shipping_cost:ship,ad_fee:ad,net_profit:net,sale_date:document.getElementById('s-date').value,platform_sold:'eBay'}).eq('id',SID);if(error){showToast('Error: '+error.message,'error');return;}showToast('Sale recorded! Net: '+(net>=0?'+':'')+'$'+net.toFixed(2),'success');document.getElementById('sale-modal').style.display='none';await loadCardCache();renderCol();}
 
 async function renderPlayers(){const{data:c}=await getQ();if(!c?.length){document.getElementById('player-grid').innerHTML=`<div class="empty-state"><div class="empty-icon">⭐</div><div>No cards yet</div></div>`;return;}const cnt={};c.forEach(x=>{if(!x.player)return;if(!cnt[x.player])cnt[x.player]={count:0,team:x.team,sport:x.sport};cnt[x.player].count++;});document.getElementById('player-grid').innerHTML=Object.entries(cnt).sort((a,b)=>b[1].count-a[1].count).map(([n,i])=>`<div class="player-card"><div class="count">${i.count}</div><h4>${n}</h4><p style="font-size:.75rem;color:var(--text2)">${i.team||''}${i.sport?' · '+i.sport:''}</p></div>`).join('');}
 
@@ -1668,7 +1676,7 @@ async function renderSales(){
   if(!sold.length){document.getElementById('sales-table').innerHTML=`<div class="empty-state"><div class="empty-icon">💰</div><div>No sales yet</div></div>`;document.getElementById('sales-stats').innerHTML='';return;}
   const rev=sold.reduce((s,x)=>s+(x.sale_price||0),0);
   const cost=sold.reduce((s,x)=>s+(x.cost_paid||0),0);
-  const fees=sold.reduce((s,x)=>s+(x.platform_fees||0)+(x.shipping_cost||0),0);
+  const fees=sold.reduce((s,x)=>s+saleCosts(x),0);
   const net=rev-cost-fees;
   // Include box totals in stats
   let bqStats=sb.from('boxes').select('*').not('amount_sold','is',null);
@@ -1680,10 +1688,10 @@ async function renderSales(){
   const totalRev=rev+boxRev;
   const totalNet=net+(boxRev-boxCostStat);
   document.getElementById('sales-stats').innerHTML=`<div class="stat-card"><div class="stat-label">Card Sales</div><div class="stat-value">${sold.length}</div></div><div class="stat-card"><div class="stat-label">Total Revenue</div><div class="stat-value">$${totalRev.toFixed(2)}</div></div><div class="stat-card red"><div class="stat-label">Cost+Fees</div><div class="stat-value">$${(cost+fees+boxCostStat).toFixed(2)}</div></div><div class="stat-card ${totalNet>=0?'green':'red'}"><div class="stat-label">Net Profit</div><div class="stat-value ${totalNet>=0?'positive':'negative'}">${totalNet>=0?'+':''}$${totalNet.toFixed(2)}</div></div>`;
-  let html=`<table><thead><tr><th>Player</th><th>Year/Set</th><th>Date</th><th>Sale Price</th><th>Fees+Ship</th><th>Net</th><th></th></tr></thead><tbody>`;
+  let html=`<table><thead><tr><th>Player</th><th>Year/Set</th><th>Date</th><th>Sale Price</th><th>Fees+Ship+Ad+Grading</th><th>Net</th><th></th></tr></thead><tbody>`;
   sold.forEach(x=>{
-    const n=(x.sale_price||0)-(x.cost_paid||0)-(x.platform_fees||0)-(x.shipping_cost||0);
-    html+=`<tr><td><strong>${x.player||'—'}</strong></td><td>${x.year||'—'} ${x.card_set||''}</td><td>${x.sale_date||'—'}</td><td class="mono">$${(x.sale_price||0).toFixed(2)}</td><td class="mono">$${((x.platform_fees||0)+(x.shipping_cost||0)).toFixed(2)}</td><td><span class="${n>=0?'pp':'pn'}">${n>=0?'+':''}$${n.toFixed(2)}</span></td><td style="display:flex;gap:4px"><button class="btn btn-secondary btn-sm" onclick="openEditSaleModal('${x.id}',${x.sale_price||0},${x.platform_fees||0},${x.shipping_cost||0},'${x.sale_date||''}')">Edit</button><button class="btn btn-danger btn-sm" onclick="cancelSale('${x.id}','${(x.player||'').replace(/'/g,'')}')">Cancel</button></td></tr>`;
+    const n=(x.sale_price||0)-(x.cost_paid||0)-saleCosts(x);
+    html+=`<tr><td><strong>${x.player||'—'}</strong>${lotTagHtml(x)}</td><td>${x.year||'—'} ${x.card_set||''}</td><td>${x.sale_date||'—'}</td><td class="mono">$${(x.sale_price||0).toFixed(2)}</td><td class="mono">$${saleCosts(x).toFixed(2)}</td><td><span class="${n>=0?'pp':'pn'}">${n>=0?'+':''}$${n.toFixed(2)}</span></td><td style="display:flex;gap:4px"><button class="btn btn-secondary btn-sm" onclick="openEditSaleModal('${x.id}',${x.sale_price||0},${x.platform_fees||0},${x.shipping_cost||0},'${x.sale_date||''}')">Edit</button><button class="btn btn-danger btn-sm" onclick="cancelSale('${x.id}','${(x.player||'').replace(/'/g,'')}')">Cancel</button></td></tr>`;
   });document.getElementById('sales-table').innerHTML=html+'</tbody></table>';
   // Show boxes sold
   {
@@ -1699,18 +1707,18 @@ async function renderSales(){
   }}
 
 function initTaxYears(){const sel=document.getElementById('tax-year');if(sel.options.length>0)return;const yr=new Date().getFullYear();for(let y=yr;y>=yr-5;y--){const o=document.createElement('option');o.value=y;o.textContent=y;sel.appendChild(o);}}
-async function renderTax(){if(CC==='personal'){document.getElementById('tax-content').innerHTML=`<div class="alert-box info"><div class="alert-title" style="color:var(--text2)">ℹ️ Business collection only</div><p style="color:var(--text2);font-size:.86rem">Switch to Business to see your tax summary.</p></div>`;return;}const yr=parseInt(document.getElementById('tax-year').value);const{data:c}=await getQ();const f=(c||[]).filter(x=>x.status==='sold'&&x.sale_date&&new Date(x.sale_date).getFullYear()===yr);const rev=f.reduce((s,x)=>s+(x.sale_price||0),0);const cost=f.reduce((s,x)=>s+(x.cost_paid||0),0);const fees=f.reduce((s,x)=>s+(x.platform_fees||0),0);const ship=f.reduce((s,x)=>s+(x.shipping_cost||0),0);// Grading fees: all cards graded this year (any status)
+async function renderTax(){if(CC==='personal'){document.getElementById('tax-content').innerHTML=`<div class="alert-box info"><div class="alert-title" style="color:var(--text2)">ℹ️ Business collection only</div><p style="color:var(--text2);font-size:.86rem">Switch to Business to see your tax summary.</p></div>`;return;}const yr=parseInt(document.getElementById('tax-year').value);const{data:c}=await getQ();const f=(c||[]).filter(x=>x.status==='sold'&&x.sale_date&&new Date(x.sale_date).getFullYear()===yr);const rev=f.reduce((s,x)=>s+(x.sale_price||0),0);const cost=f.reduce((s,x)=>s+(x.cost_paid||0),0);const fees=f.reduce((s,x)=>s+(x.platform_fees||0),0);const ship=f.reduce((s,x)=>s+(x.shipping_cost||0),0);const adFees=f.reduce((s,x)=>s+(x.ad_fee||0),0);// Grading fees: all cards graded this year (any status)
   // Grading fees: cards where fee was paid and returned this year (or any year if no return date)
   const gradedThisYr=(c||[]).filter(x=>x.grading_fee&&x.grading_fee>0&&(x.grade_returned_date?new Date(x.grade_returned_date).getFullYear()===yr:x.purchase_date&&new Date(x.purchase_date).getFullYear()===yr));
   const gradingFeeTotal=gradedThisYr.reduce((s,x)=>s+(x.grading_fee||0),0);
-  const net=rev-cost-fees-ship-gradingFeeTotal;// Also get boxes for this year
+  const net=rev-cost-fees-ship-adFees-gradingFeeTotal;// Also get boxes for this year
   const{data:allBoxes}=await sb.from('boxes').select('*').eq('collection_type','business');
   const boxesYr=(allBoxes||[]).filter(b=>b.purchase_date&&new Date(b.purchase_date).getFullYear()===yr);
   const boxCost=boxesYr.reduce((s,b)=>s+(b.price_paid||0),0);
   const boxSold=boxesYr.reduce((s,b)=>s+(b.amount_sold||0),0);
   const totalRev=rev+boxSold;
   const totalCost=cost+boxCost;
-  const totalNet=totalRev-totalCost-fees-ship-gradingFeeTotal;
+  const totalNet=totalRev-totalCost-fees-ship-adFees-gradingFeeTotal;
   // Get daily costs for this year
   const{data:allCosts}=await sb.from('daily_costs').select('*').eq('user_id',CU.id);
   const costsYr=(allCosts||[]).filter(c=>c.date&&new Date(c.date).getFullYear()===yr);
@@ -1722,6 +1730,7 @@ async function renderTax(){if(CC==='personal'){document.getElementById('tax-cont
     <div class="tax-row"><span>Card Cost Basis</span><span class="amount negative">− $${cost.toFixed(2)}</span></div>
     <div class="tax-row"><span>eBay Fees</span><span class="amount negative">− $${fees.toFixed(2)}</span></div>
     <div class="tax-row"><span>Shipping</span><span class="amount negative">− $${ship.toFixed(2)}</span></div>
+    ${adFees>0?`<div class="tax-row"><span>Ad / Promo Fees</span><span class="amount negative">− $${adFees.toFixed(2)}</span></div>`:''}
     ${gradingFeeTotal>0?`<div class="tax-row"><span>Grading Fees (${gradedThisYr.length} cards)</span><span class="amount negative">− $${gradingFeeTotal.toFixed(2)}</span></div>`:''}
     ${boxesYr.length?`<div class="tax-row" style="margin-top:8px"><span style="font-weight:600;color:var(--text2)">BOXES (${boxesYr.length} boxes)</span><span></span></div>
     <div class="tax-row"><span>Box Sales Revenue</span><span class="amount">$${boxSold.toFixed(2)}</span></div>
@@ -1914,7 +1923,7 @@ function sbxEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</
 function sbxLabel(c){return`${c.year||''} ${c.card_set||''} ${c.player||''}${c.card_number?' #'+c.card_number:''}${c.variation?' ('+c.variation+')':''}`.trim();}
 function sbxStorageKey(){return'sfc_sandbox_'+(typeof CC!=='undefined'?CC:'business');}
 
-let sbxState={soloIds:[],groups:[]};
+let sbxState={soloIds:[],groups:[],listed:[]};
 let sbxPool=[];// in_collection cards eligible for the sandbox, from cardCache
 let selectedSandboxCardIds=[];// transient multi-select checkbox array in the inventory panel
 let sbxTargetGroupId=null;// transient: set when "+ Add Cards to This Lot" was clicked on a specific group
@@ -1925,9 +1934,9 @@ function loadSandboxState(){
   if(saved&&typeof saved==='object'){
     // Migrate any older saved state (multiGroups) into the unified groups list
     const migrated=saved.groups||(saved.multiGroups?saved.multiGroups.map(g=>({id:g.id,name:g.name,type:'variation',cardIds:g.cardIds||[]})):[]);
-    sbxState={soloIds:saved.soloIds||[],groups:migrated};
+    sbxState={soloIds:saved.soloIds||[],groups:migrated,listed:saved.listed||[]};
   } else {
-    sbxState={soloIds:[],groups:[]};
+    sbxState={soloIds:[],groups:[],listed:[]};
   }
 }
 
@@ -1937,7 +1946,7 @@ function saveSandboxState(){
 
 function clearSandboxState(){
   if(!confirm('Clear all Solo, Custom Lot, and Multi-Variation groupings in the Sandbox?'))return;
-  sbxState={soloIds:[],groups:[]};
+  sbxState={soloIds:[],groups:[],listed:sbxState.listed||[]};
   selectedSandboxCardIds=[];
   sbxCancelTargetGroup();
   saveSandboxState();
@@ -1952,7 +1961,7 @@ function openMarkListedModal(groupId){
   if(!n){showToast('This group has no cards','error');return;}
   sbxListedGroupId=groupId;
   const tot=(g.cardIds||[]).reduce((t,id)=>{const c=sbxPool.find(x=>String(x.id)===String(id));return t+(c?sbxPrice(c):0);},0);
-  document.getElementById('sbx-listed-summary').textContent=`${g.name} · ${n} card${n===1?'':'s'} will be set to Listed and removed from the Sandbox.`;
+  document.getElementById('sbx-listed-summary').textContent=`${g.name} · ${n} card${n===1?'':'s'} will be set to Listed. ${g.type==='lot'?'The lot moves to Listed Lots so you can mark it sold later.':'The group is removed from the Sandbox.'}`;
   document.getElementById('sbx-listed-price').value=(g.price||tot||'')&&Number(g.price||tot).toFixed(2);
   document.getElementById('sbx-listed-modal').style.display='flex';
 }
@@ -1968,12 +1977,264 @@ async function confirmMarkListed(){
   if(error){showToast('Update failed: '+error.message,'error');return;}
   cardCache.forEach(c=>{if(ids.includes(String(c.id))){c.status='listed';c.listed_date=today;}});
   sbxState.groups=sbxState.groups.filter(x=>x.id!==g.id);
+  if(g.type==='lot')sbxState.listed.push({...g,price,cardIds:ids});
   if(sbxTargetGroupId===g.id)sbxCancelTargetGroup();
   saveSandboxState();
   document.getElementById('sbx-listed-modal').style.display='none';
   sbxListedGroupId=null;
   await renderSandbox();
   showToast(`${ids.length} card${ids.length===1?'':'s'} marked listed @ $${price.toFixed(2)}`,'success');
+}
+
+// ─── LOT SALES ──────────────────────────────────────────────────────
+// No new columns needed. Lot membership is stored in cards.notes as [Lot Sale: Name #ref].
+// cards.sold_by (partner payout migration) is used when present and skipped when missing.
+let lotSale=null;// {lot, cards, pending} while the sale modal is in lot mode
+let lotSaving=false;
+const LOT_FIELDS={sub:'s-subtotal',tax:'s-tax',fees:'s-fees',ship:'s-ship',ad:'s-ad'};
+
+// Every per-sale deduction apart from the card's own cost.
+function saleCosts(c){return(c.platform_fees||0)+(c.shipping_cost||0)+(c.ad_fee||0)+(c.grading_fee||0);}
+
+function lotTag(c){return((c.notes||'').match(/\[Lot Sale: [^\]]*\]/g)||[]).pop()||'';}
+function lotTagHtml(c){const t=lotTag(c);return t?`<div style="color:var(--accent);font-size:.72rem">${sbxEsc(t)}</div>`:'';}
+const lotCents=v=>Math.round((parseFloat(v)||0)*100);
+const lotMoney=c=>(c<0?'-$':'$')+(Math.abs(c)/100).toFixed(2);
+
+// Weighted split in whole cents; any leftover cents go to the last card.
+function lotSplit(total,weights){
+  const sum=weights.reduce((a,b)=>a+b,0);
+  const w=sum>0?weights:weights.map(()=>1),ws=sum>0?sum:weights.length;
+  let used=0;
+  return w.map((x,i)=>{
+    if(i===w.length-1)return total-used;
+    const share=Math.floor(total*x/ws);used+=share;return share;
+  });
+}
+function lotAllocate(cards,form){
+  const weights=cards.map(c=>Math.max(0,lotCents(c.cost_paid)));
+  const parts={};
+  Object.keys(LOT_FIELDS).forEach(k=>parts[k]=lotSplit(lotCents(form[k]),weights));
+  return cards.map((c,i)=>{
+    const a={};Object.keys(LOT_FIELDS).forEach(k=>a[k]=parts[k][i]);
+    a.net=a.sub-lotCents(c.cost_paid)-a.fees-a.ship-a.ad-lotCents(c.grading_fee);
+    return a;
+  });
+}
+function lotReadForm(){
+  const f={};Object.entries(LOT_FIELDS).forEach(([k,id])=>f[k]=document.getElementById(id).value);
+  f.date=document.getElementById('s-date').value;
+  f.soldBy=document.getElementById('s-soldby').value;
+  f.note=document.getElementById('s-note').value.replace(/[\[\]]/g,'').trim();
+  return f;
+}
+
+function setSaleLotMode(on){
+  if(!on)lotSale=null;
+  document.getElementById('sale-title').textContent=on?'Record Lot Sale':'Record Sale';
+  document.getElementById('lot-summary').style.display=on?'block':'none';
+  document.getElementById('lot-result').style.display='none';
+  document.querySelectorAll('#sale-modal .lot-only').forEach(e=>e.style.display=on?'':'none');
+  document.querySelectorAll('#sale-modal input,#sale-modal select').forEach(e=>e.disabled=false);
+  const btn=document.getElementById('sale-save-btn');
+  btn.disabled=false;btn.textContent='✓ Record Sale';
+}
+
+function renderLotSummary(){
+  if(!lotSale)return;
+  const{cards,pending}=lotSale;
+  const alloc=pending?null:lotAllocate(cards,lotReadForm());
+  const cost=cards.reduce((s,c)=>s+lotCents(c.cost_paid),0);
+  const grade=cards.reduce((s,c)=>s+lotCents(c.grading_fee),0);
+  const rows=pending
+    ?pending.rows.map(r=>`<div style="display:flex;gap:8px"><span style="flex:1">${r.done?'✅':'⏳'} ${sbxEsc(r.label)}</span><span class="mono">${lotMoney(lotCents(r.payload.sale_price))}</span></div>`)
+    :cards.map((c,i)=>`<div style="display:flex;gap:8px"><span style="flex:1">${sbxEsc(sbxLabel(c))}</span><span style="color:var(--text2)">cost ${lotMoney(lotCents(c.cost_paid))}</span><span class="mono">→ ${lotMoney(alloc[i].sub)}</span></div>`);
+  document.getElementById('lot-summary').innerHTML=`
+    <div style="border:1px solid var(--border);border-radius:6px;padding:10px;background:var(--surface2);font-size:.76rem">
+      <div style="max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${rows.join('')}</div>
+      <div style="border-top:1px solid var(--border);margin-top:8px;padding-top:6px;font-weight:700">${pending?pending.rows.length:cards.length} cards${pending?'':` · Total cost basis ${lotMoney(cost)}${grade?' · Grading fees '+lotMoney(grade):''}`}</div>
+    </div>
+    <div style="margin-top:8px;font-size:.76rem;color:var(--accent)">⚠️ ${pending?'This lot sale was only partly saved. Retry writes the remaining cards with the original amounts.':'Marking this lot sold will update all included cards and remove them from your active collection.'}</div>`;
+}
+
+async function openLotSale(lot){
+  if(lotSaving)return;
+  if(lot.pending){
+    setSaleLotMode(true);
+    lotSale={lot,cards:[],pending:lot.pending};
+  }else{
+    const ids=(lot.cardIds||[]).map(String);
+    if(!ids.length){showToast('This lot has no cards','error');return;}
+    showToast('Loading lot…','success');
+    const{data,error}=await sb.from('cards').select('*').in('id',ids);
+    if(error){showToast('Could not load lot: '+error.message,'error');return;}
+    const cards=ids.map(id=>(data||[]).find(c=>String(c.id)===id)).filter(Boolean);
+    if(cards.length!==ids.length){showToast('Some cards in this lot could not be found. Refresh and try again.','error');return;}
+    const sold=cards.filter(c=>c.status==='sold');
+    if(sold.length){showToast('Already sold: '+sold.map(sbxLabel).join(', ')+'. Remove from the lot first.','error');return;}
+    setSaleLotMode(true);
+    lotSale={lot,cards,pending:null};
+  }
+  const{cards,pending}=lotSale,f=pending?pending.form:{};
+  SID=null;
+  SCOST=cards.reduce((s,c)=>s+(c.cost_paid||0),0);
+  SGRADE_FEE=cards.reduce((s,c)=>s+(c.grading_fee||0),0);
+  if(pending){SCOST=pending.cost;SGRADE_FEE=pending.gradeFee;}
+  document.getElementById('sale-card-name').textContent=lot.name+(lot.price?' · listed @ $'+Number(lot.price).toFixed(2):'');
+  Object.entries(LOT_FIELDS).forEach(([k,id])=>document.getElementById(id).value=f[k]||'');
+  document.getElementById('s-date').value=f.date||new Date().toLocaleDateString('en-CA');
+  document.getElementById('s-soldby').value=f.soldBy||'Me';
+  document.getElementById('s-note').value=f.note||'';
+  document.getElementById('sn-grade-fee-row').style.display=SGRADE_FEE>0?'flex':'none';
+  document.getElementById('sn-grade-fee').textContent='$'+SGRADE_FEE.toFixed(2);
+  if(pending){
+    document.querySelectorAll('#sale-modal input,#sale-modal select').forEach(e=>e.disabled=true);
+    document.getElementById('sale-save-btn').textContent='↻ Retry Remaining Cards';
+  }
+  calcSaleNet();
+  document.getElementById('sale-modal').style.display='flex';
+}
+
+function openLotSaleFromSandbox(lotId){
+  loadSandboxState();
+  const lot=sbxState.groups.find(g=>g.id===lotId)||sbxState.listed.find(g=>g.id===lotId);
+  if(lot)openLotSale(lot);
+}
+function openLotSaleFromSelection(){
+  const ids=Array.from(document.querySelectorAll('.card-select-cb:checked')).map(x=>x.dataset.id);
+  if(ids.length<2){showToast('Select at least two cards to sell as a lot','error');return;}
+  const name=prompt('Name this lot:','Lot '+new Date().toLocaleDateString('en-CA'));
+  if(!name||!name.trim())return;
+  loadSandboxState();
+  openLotSale({id:'sg-'+Date.now(),name:name.trim(),type:'lot',cardIds:ids});
+}
+
+function lotBuildPending(){
+  const{lot,cards}=lotSale,form=lotReadForm(),alloc=lotAllocate(cards,form);
+  const ref=Date.now().toString(36).slice(-6);
+  const tag=`[Lot Sale: ${lot.name.replace(/[\[\]]/g,'').trim()} #${ref}]`;
+  return{form,tag,
+    cost:cards.reduce((s,c)=>s+(c.cost_paid||0),0),
+    gradeFee:cards.reduce((s,c)=>s+(c.grading_fee||0),0),
+    rows:cards.map((c,i)=>{const a=alloc[i];return{id:String(c.id),label:sbxLabel(c),done:false,payload:{
+      status:'sold',sale_price:a.sub/100,sales_tax:a.tax/100,platform_fees:a.fees/100,shipping_cost:a.ship/100,ad_fee:a.ad/100,net_profit:a.net/100,
+      sale_date:form.date,platform_sold:'eBay',sold_by:form.soldBy,
+      notes:[c.notes,tag,form.note?`[Order: ${form.note}]`:''].filter(Boolean).join(' ')
+    }};})
+  };
+}
+
+async function lotWriteCard(row,tag,flags){
+  const run=p=>sb.from('cards').update(p).eq('id',row.id).neq('status','sold').select('id');
+  const payload={...row.payload};
+  if(flags.noSoldBy)delete payload.sold_by;
+  let res=await run(payload);
+  if(res.error&&/sold_by/.test(res.error.message||'')){
+    flags.noSoldBy=true;delete payload.sold_by;res=await run(payload);
+  }
+  if(res.error)throw new Error(res.error.message);
+  if(res.data&&res.data.length)return;
+  // Nothing updated: an earlier attempt may have saved without the response reaching us.
+  const{data,error}=await sb.from('cards').select('status,notes').eq('id',row.id).single();
+  if(!error&&data.status==='sold'&&(data.notes||'').includes(tag))return;
+  throw new Error(error?error.message:data.status==='sold'?'already sold in another transaction':'no row updated (check permissions)');
+}
+
+async function saveLotSale(){
+  if(lotSaving||!lotSale)return;
+  if(!lotSale.pending){
+    const f=lotReadForm();
+    if(!(lotCents(f.sub)>0)){showToast('Enter the sale subtotal','error');return;}
+    if(!f.date){showToast('Enter the sale date','error');return;}
+  }
+  const lot=lotSale.lot;
+  const pending=lotSale.pending||lotBuildPending();
+  const btn=document.getElementById('sale-save-btn'),cancel=document.getElementById('sale-cancel-btn');
+  const result=document.getElementById('lot-result');
+  lotSaving=true;btn.disabled=true;cancel.disabled=true;
+  document.querySelectorAll('#sale-modal input,#sale-modal select').forEach(e=>e.disabled=true);
+  result.style.display='block';result.style.color='var(--text2)';
+
+  // Record the pending sale first, so a closed tab or dropped connection can be resumed.
+  loadSandboxState();
+  sbxState.groups=sbxState.groups.filter(g=>g.id!==lot.id);
+  sbxState.listed=sbxState.listed.filter(g=>g.id!==lot.id);
+  const record={...lot,pending};
+  sbxState.listed.push(record);
+  saveSandboxState();
+  if(sbxTargetGroupId===lot.id)sbxCancelTargetGroup();
+  lotSale.lot=record;lotSale.pending=pending;
+
+  const flags={},failed=[];
+  const todo=pending.rows.filter(r=>!r.done);
+  for(let i=0;i<todo.length;i++){
+    result.textContent=`⏳ Saving card ${i+1} of ${todo.length}…`;
+    try{await lotWriteCard(todo[i],pending.tag,flags);todo[i].done=true;}
+    catch(e){failed.push({label:todo[i].label,msg:e.message});}
+    saveSandboxState();
+  }
+  lotSaving=false;cancel.disabled=false;
+
+  const done=pending.rows.filter(r=>r.done);
+  const soldIds=new Set(done.map(r=>r.id));
+  sbxState.soloIds=sbxState.soloIds.filter(id=>!soldIds.has(String(id)));
+  [...sbxState.groups,...sbxState.listed].forEach(g=>{if(g.id!==lot.id)g.cardIds=(g.cardIds||[]).filter(id=>!soldIds.has(String(id)));});
+  sbxState.listed=sbxState.listed.filter(g=>g.pending||(g.cardIds||[]).length);
+  if(!failed.length)sbxState.listed=sbxState.listed.filter(g=>g.id!==lot.id);
+  saveSandboxState();
+  selectedSandboxCardIds=[];
+  advisorScope='';// forces the AI advisor to drop earlier picks
+
+  cardCache=[];
+  try{await loadCardCache();}catch(e){console.error(e);}
+  if(currentPage==='listing-sandbox')await renderSandbox();
+  else if(currentPage==='collection'){if(VIEW==='gallery')renderGallery();else renderCol();clearSelection();}
+
+  const soldByNote=flags.noSoldBy?' "Sold By" was not saved: the cards table has no sold_by column.':'';
+  if(failed.length){
+    renderLotSummary();
+    result.style.color='var(--accent2)';
+    result.innerHTML=`<strong>Lot sale incomplete: ${done.length} of ${pending.rows.length} cards saved.</strong>
+      <div style="color:var(--success);margin-top:6px">Saved: ${done.length?done.map(r=>sbxEsc(r.label)).join('; '):'none'}</div>
+      <div style="margin-top:4px">Failed: ${failed.map(x=>sbxEsc(x.label)+' ('+sbxEsc(x.msg)+')').join('; ')}</div>
+      <div style="color:var(--text2);margin-top:4px">Retry here, or later from Listing Sandbox → Listed Lots.${sbxEsc(soldByNote)}</div>`;
+    btn.disabled=false;btn.textContent='↻ Retry Remaining Cards';
+    return;
+  }
+  const net=pending.rows.reduce((s,r)=>s+lotCents(r.payload.net_profit),0);
+  document.getElementById('sale-modal').style.display='none';
+  setSaleLotMode(false);
+  showToast(`Lot sold! ${done.length} cards · Net: ${lotMoney(net)}.${soldByNote}`,flags.noSoldBy?'error':'success');
+}
+
+function renderListedLots(){
+  const el=document.getElementById('sbx-listed-lots');
+  if(!el)return;
+  const byId={};cardCache.forEach(c=>byId[String(c.id)]=c);
+  // Drop cards sold elsewhere. Lots with a pending (partial) sale are kept as they are.
+  sbxState.listed.forEach(g=>{if(!g.pending)g.cardIds=(g.cardIds||[]).filter(id=>byId[String(id)]?.status!=='sold');});
+  sbxState.listed=sbxState.listed.filter(g=>g.pending||g.cardIds.length);
+  saveSandboxState();
+  if(!sbxState.listed.length){el.innerHTML='';return;}
+  el.innerHTML='<div style="font-weight:700;font-size:.85rem;border-top:1px solid var(--border);padding-top:10px">📤 Listed Lots</div>'+sbxState.listed.map(g=>{
+    const names=g.pending?g.pending.rows.map(r=>(r.done?'✅ ':'⏳ ')+r.label):g.cardIds.map(id=>byId[String(id)]).filter(Boolean).map(sbxLabel);
+    return`<div style="border:1px solid ${g.pending?'var(--accent2)':'var(--border)'};border-radius:8px;padding:10px;background:var(--surface2);font-size:.76rem">
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+        <strong style="flex:1">${sbxEsc(g.name)}</strong>
+        <button class="btn btn-success btn-sm" style="padding:3px 8px;font-size:.7rem" onclick="openLotSaleFromSandbox('${g.id}')">${g.pending?'↻ Finish Sale':'💰 Mark as Sold'}</button>
+        <button class="btn btn-danger btn-sm" style="padding:3px 6px;font-size:.7rem" onclick="removeListedLot('${g.id}')">✕</button>
+      </div>
+      <div style="color:var(--text2)">${g.pending?'Sale partly saved':names.length+' cards'+(g.price?' · listed @ $'+Number(g.price).toFixed(2):'')}</div>
+      ${names.map(n=>`<div>${sbxEsc(n)}</div>`).join('')}
+    </div>`;
+  }).join('');
+}
+function removeListedLot(id){
+  const g=sbxState.listed.find(x=>x.id===id);if(!g)return;
+  if(!confirm(g.pending?'This lot sale is only partly saved. Removing it means the remaining cards will NOT be marked sold. Remove anyway?':'Remove this lot from Listed Lots? Card statuses will not change.'))return;
+  sbxState.listed=sbxState.listed.filter(x=>x.id!==id);
+  saveSandboxState();
+  renderSandboxGroups();
 }
 
 // ─── AI CSV EXPORT / JSON LOT IMPORT ────────────────────────────────
@@ -2300,9 +2561,10 @@ function sbxRenderGroupCard(g){
   const totalValue=children.reduce((sum,c)=>sum+sbxPrice(c),0);
   const isTarget=sbxTargetGroupId===g.id;
   return`<div style="border:1px solid ${isTarget?'var(--accent)':'var(--border)'};border-radius:8px;padding:10px;background:var(--surface2)">
-    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
       <input type="text" value="${sbxEsc(g.name)}" class="form-input" style="flex:1;font-size:.8rem;padding:4px 6px" onchange="renameSandboxGroup('${g.id}',this.value)">
       <button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:.7rem;font-weight:700;white-space:nowrap" onclick="openMarkListedModal('${g.id}')">🏷️ Mark Group as Listed</button>
+      ${g.type==='lot'?`<button class="btn btn-success btn-sm" style="padding:3px 8px;font-size:.7rem;white-space:nowrap" onclick="openLotSaleFromSandbox('${g.id}')">💰 Mark as Sold</button>`:''}
       <button class="btn btn-secondary btn-sm" style="padding:3px 6px;font-size:.7rem" onclick="copySandboxGroup('${g.id}',this)">📋 Copy</button>
       <button class="btn btn-danger btn-sm" style="padding:3px 6px;font-size:.7rem" onclick="deleteSandboxGroup('${g.id}')">✕</button>
     </div>
@@ -2337,6 +2599,7 @@ function renderSandboxGroups(){
     ?varGroups.map(sbxRenderGroupCard).join('')
     :'<div class="empty-state" style="padding:16px"><div>No multi-variation listings yet. Check cards in Sandbox Inventory and click "Move to Multi-Variation".</div></div>';
 
+  renderListedLots();
   sbxRefreshExistingGroupDropdown();
 }
 
@@ -2588,7 +2851,10 @@ function proceedTxn(type){txnGoStep3(type);}
 
 async function cancelSale(id, playerName){
   if(!confirm('Cancel sale for '+playerName+'? This will move the card back to your collection and clear all sale data.'))return;
+  const{data:cur,error:readErr}=await sb.from('cards').select('notes').eq('id',id).single();
+  if(readErr){showToast('Error: '+readErr.message,'error');return;}
   const{error}=await sb.from('cards').update({
+    notes:(cur.notes||'').replace(/\s*\[(Lot Sale|Order): [^\]]*\]/g,'').trim()||null,
     status:'in_collection',
     sale_price:null,platform_fees:null,shipping_cost:null,
     ad_fee:null,sales_tax:null,net_profit:null,
@@ -2613,8 +2879,9 @@ async function saveEditSale(){
   const price=parseFloat(document.getElementById('es-price').value)||0;
   const fees=parseFloat(document.getElementById('es-fees').value)||0;
   const ship=parseFloat(document.getElementById('es-ship').value)||0;
-  const card=cardCache.find(c=>c.id===editSaleId);
-  const net=price-(card?.cost_paid||0)-fees-ship;
+  const{data:card,error:readErr}=await sb.from('cards').select('cost_paid,grading_fee,ad_fee').eq('id',editSaleId).single();
+  if(readErr){showToast('Error: '+readErr.message,'error');return;}
+  const net=Math.round((price-(card.cost_paid||0)-saleCosts({...card,platform_fees:fees,shipping_cost:ship}))*100)/100;
   const{error}=await sb.from('cards').update({sale_price:price,platform_fees:fees,shipping_cost:ship,net_profit:net,sale_date:document.getElementById('es-date').value||null}).eq('id',editSaleId);
   if(error){showToast('Error: '+error.message,'error');return;}
   showToast('Sale updated!','success');
@@ -2731,7 +2998,7 @@ async function loadSoldCardsForPayout(){
   listEl.innerHTML='<div style="color:var(--text2);font-size:.8rem">Loading sold cards…</div>';
   picker.style.display='block';
 
-  const{data:cards,error}=await sb.from('cards').select('id,player,year,card_set,card_number,sale_price,sale_date,collection_type,user_id')
+  const{data:cards,error}=await sb.from('cards').select('id,player,year,card_set,card_number,sale_price,sale_date,collection_type,user_id,notes')
     .eq('status','sold').order('sale_date',{ascending:false}).limit(80);
 
   if(error){listEl.innerHTML='<div style="color:#ef4444;font-size:.8rem">Error loading cards: '+error.message+'</div>';return;}
@@ -2745,7 +3012,7 @@ async function loadSoldCardsForPayout(){
   const already=new Set([...document.getElementById('pm-items').querySelectorAll('[data-card-id]')].map(el=>el.dataset.cardId));
 
   listEl.innerHTML=pmSoldCards.map(c=>{
-    const label=`${c.year||''} ${c.card_set||''} ${c.player||''}${c.card_number?' #'+c.card_number:''}`.trim();
+    const label=sbxEsc(`${c.year||''} ${c.card_set||''} ${c.player||''}${c.card_number?' #'+c.card_number:''} ${lotTag(c)}`.trim());
     const isBusiness=c.collection_type==='business';
     const isAndrew=!isBusiness&&c.user_id==='74e850fd'; // Andrew's uid prefix
     const ownerBadge=isBusiness
@@ -2756,7 +3023,7 @@ async function loadSoldCardsForPayout(){
     const defaultType=isBusiness?'business':isAndrew?'andrew':'matt';
     const checked=already.has(String(c.id))?'checked':'';
     return`<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid var(--border);background:var(--surface);font-size:.8rem">
-      <input type="checkbox" ${checked} data-card-id="${c.id}" data-label="${label.replace(/"/g,'&quot;')}" data-amount="${c.sale_price||0}" data-type="${defaultType}" onchange="toggleCardFromPicker(this)">
+      <input type="checkbox" ${checked} data-card-id="${c.id}" data-label="${label}" data-amount="${c.sale_price||0}" data-type="${defaultType}" onchange="toggleCardFromPicker(this)">
       <span style="flex:1">${label}</span>
       ${ownerBadge}
       <span style="font-family:'DM Mono',monospace;color:var(--success);font-size:.8rem">$${(c.sale_price||0).toFixed(2)}</span>
@@ -3060,7 +3327,7 @@ function renderPartnerCalcList(){
         const checked=pcalcSelected.has(c.id)?'checked':'';
         return`<tr style="border-top:1px solid var(--border)">
           <td style="padding:5px 8px"><input type="checkbox" data-id="${c.id}" ${checked} onchange="togglePcalcCard('${c.id}',this.checked)"></td>
-          <td style="padding:5px 8px">${sbxEsc(label)}<div style="color:var(--text2);font-size:.72rem">${c.sale_date||''}</div></td>
+          <td style="padding:5px 8px">${sbxEsc(label)}${lotTagHtml(c)}<div style="color:var(--text2);font-size:.72rem">${c.sale_date||''}</div></td>
           <td style="padding:5px 8px;text-align:right">$${pcalcBasis(c).toFixed(2)}</td>
           <td style="padding:5px 8px;text-align:center">
             <select class="form-input" style="font-size:.75rem;padding:2px 4px" onchange="setPcalcSoldBy('${c.id}',this.value)">
@@ -3193,7 +3460,7 @@ function renderHistImportList(){
     const checked=histSelected.has(String(c.id))?'checked':'';
     return`<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid var(--border);background:var(--surface2);font-size:.8rem">
       <input type="checkbox" data-id="${c.id}" ${checked} onchange="toggleHistCard('${c.id}',this.checked)">
-      <span style="flex:1">${sbxEsc(label)} <span style="color:var(--text2)">${c.sale_date||''} · $${(c.net_profit!=null?c.net_profit:(c.sale_price||0)).toFixed(2)}</span></span>
+      <span style="flex:1">${sbxEsc(label)} ${sbxEsc(lotTag(c))} <span style="color:var(--text2)">${c.sale_date||''} · $${(c.net_profit!=null?c.net_profit:(c.sale_price||0)).toFixed(2)}</span></span>
       ${isPaid?'<span style="font-size:.68rem;background:rgba(34,197,94,.2);color:var(--success);border-radius:4px;padding:1px 6px">Already Paid</span>':''}
     </label>`;
   }).join('');
